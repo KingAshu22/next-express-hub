@@ -17,6 +17,13 @@ import { useEffect, useState } from "react"
 import axios from "axios"
 import { useRouter } from "next/navigation"
 import toast from "react-hot-toast"
+import { getTrackingState, TRACKING_STATE_COLORS } from "@/lib/tracking-state"
+
+const TRACKING_STATE_TITLES = {
+  unassigned: "No C Note / forwarding number assigned",
+  assigned: "C Note / forwarding number assigned",
+  delivered: "Marked as Delivered",
+}
 
 // --- START: OPTIMIZATION LOGIC ---
 
@@ -179,16 +186,17 @@ export const adminColumns = [
     header: "Tracking",
     cell: ({ row }) => {
       const trackingNumber = row.original.trackingNumber
-      const hasForwardingInfo =
-        (row.original?.forwardingNumber?.length > 0 && row.original?.forwardingLink?.length > 0) ||
-        row.original?.cNoteNumber?.length > 0
+      // Red = no C Note / forwarding yet, Blue = assigned, Green = manually marked Delivered.
+      // The API sends trackingState (franchises don't receive cNoteNumber itself).
+      const state = row.original.trackingState || getTrackingState(row.original)
 
       // The useRouter hook must be called inside the cell render prop.
       const router = useRouter()
 
       return (
         <span
-          className={`cursor-pointer hover:underline ${hasForwardingInfo ? "text-blue-600" : "text-red-500"}`}
+          className={`cursor-pointer hover:underline ${TRACKING_STATE_COLORS[state]}`}
+          title={TRACKING_STATE_TITLES[state]}
           onClick={() => router.push(`/awb/${trackingNumber}`)}
         >
           {trackingNumber}

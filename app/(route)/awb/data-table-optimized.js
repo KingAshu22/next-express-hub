@@ -133,7 +133,15 @@ const colLetter = (index) => {
   return letter
 }
 
+const TRACKING_FILTER_OPTIONS = [
+  { value: "", label: "All", className: "" },
+  { value: "unassigned", label: "Red: Not assigned", className: "text-red-600" },
+  { value: "assigned", label: "Blue: C Note / Forwarding assigned", className: "text-blue-600" },
+  { value: "delivered", label: "Green: Marked Delivered", className: "text-green-600" },
+]
+
 export function DataTableOptimized({ columns, userType, userId }) {
+  const isAdmin = userType === "admin"
   const [data, setData] = useState([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
@@ -147,6 +155,8 @@ export function DataTableOptimized({ columns, userType, userId }) {
   const [clientNameInput, setClientNameInput] = useState("")
   const [startDate, setStartDate] = useState("")
   const [endDate, setEndDate] = useState("")
+  // "" | "unassigned" (red) | "assigned" (blue) | "delivered" (green) — admin only
+  const [trackingStateFilter, setTrackingStateFilter] = useState("")
   const [visibleColumns, setVisibleColumns] = useState({})
   const [clientOptions, setClientOptions] = useState([])
   const [showDropdown, setShowDropdown] = useState(false)
@@ -173,7 +183,8 @@ export function DataTableOptimized({ columns, userType, userId }) {
       currentCountry,
       currentClientCode,
       currentStartDate,
-      currentEndDate
+      currentEndDate,
+      currentTrackingState = ""
     ) => {
       setLoading(true)
       setError(null)
@@ -187,6 +198,7 @@ export function DataTableOptimized({ columns, userType, userId }) {
           startDate: currentStartDate,
           endDate: currentEndDate,
         })
+        if (currentTrackingState) params.set("trackingState", currentTrackingState)
         const response = await axios.get(`/api/awb?${params.toString()}`, {
           headers: { userType, userId },
         })
@@ -279,13 +291,13 @@ export function DataTableOptimized({ columns, userType, userId }) {
     clearTimeout(debounceTimer.current)
     debounceTimer.current = setTimeout(() => {
       setPage(1)
-      fetchData(1, value, countryFilter, clientFilter, startDate, endDate)
+      fetchData(1, value, countryFilter, clientFilter, startDate, endDate, trackingStateFilter)
     }, DEBOUNCE_DELAY)
   }
 
   const applyFilters = () => {
     setPage(1)
-    fetchData(1, searchTerm, countryFilter, clientFilter, startDate, endDate)
+    fetchData(1, searchTerm, countryFilter, clientFilter, startDate, endDate, trackingStateFilter)
   }
 
   const handleResetFilters = () => {
@@ -295,8 +307,9 @@ export function DataTableOptimized({ columns, userType, userId }) {
     setClientNameInput("")
     setStartDate("")
     setEndDate("")
+    setTrackingStateFilter("")
     setPage(1)
-    fetchData(1, "", "", "", "", "")
+    fetchData(1, "", "", "", "", "", "")
   }
 
   const handleSelectClient = (option) => {
@@ -1131,6 +1144,29 @@ export function DataTableOptimized({ columns, userType, userId }) {
               />
             </div>
           </div>
+          {isAdmin && (
+            <div className="min-w-[180px]">
+              <label className="text-sm font-medium mb-1.5 block">Tracking Status</label>
+              <select
+                value={trackingStateFilter}
+                onChange={(e) => {
+                  const value = e.target.value
+                  setTrackingStateFilter(value)
+                  setPage(1)
+                  fetchData(1, searchTerm, countryFilter, clientFilter, startDate, endDate, value)
+                }}
+                className={`w-full h-9 px-2 py-1 border rounded-md text-sm bg-background ${
+                  TRACKING_FILTER_OPTIONS.find((o) => o.value === trackingStateFilter)?.className || ""
+                }`}
+              >
+                {TRACKING_FILTER_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value} className={opt.className}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <div className="flex gap-2 flex-wrap">
             <Button
               size="sm"
@@ -1249,7 +1285,7 @@ export function DataTableOptimized({ columns, userType, userId }) {
               const newPageSize = Number(e.target.value)
               setPageSize(newPageSize)
               setPage(1)
-              fetchData(1, searchTerm, countryFilter, clientFilter, startDate, endDate)
+              fetchData(1, searchTerm, countryFilter, clientFilter, startDate, endDate, trackingStateFilter)
             }}
             className="border rounded px-2 py-1 text-sm bg-background"
           >
@@ -1362,7 +1398,7 @@ export function DataTableOptimized({ columns, userType, userId }) {
             variant="outline"
             size="sm"
             onClick={() =>
-              fetchData(page - 1, searchTerm, countryFilter, clientFilter, startDate, endDate)
+              fetchData(page - 1, searchTerm, countryFilter, clientFilter, startDate, endDate, trackingStateFilter)
             }
             disabled={page === 1 || loading}
           >
@@ -1372,7 +1408,7 @@ export function DataTableOptimized({ columns, userType, userId }) {
             variant="outline"
             size="sm"
             onClick={() =>
-              fetchData(page + 1, searchTerm, countryFilter, clientFilter, startDate, endDate)
+              fetchData(page + 1, searchTerm, countryFilter, clientFilter, startDate, endDate, trackingStateFilter)
             }
             disabled={page === totalPages || loading}
           >

@@ -8,6 +8,7 @@ import { getAllowedRefCodes, ownerIdFor } from "@/lib/security/scope"
 import { stripBlockedAwbFields, sanitizeAwb } from "@/lib/security/sanitize"
 
 import { escapeRegex } from "@/lib/security/regex"
+import { getTrackingState, trackingStateFilter } from "@/lib/tracking-state"
 
 export const GET = withAuth(async (req, ctx, session) => {
   await connectToDB()
@@ -34,6 +35,9 @@ export const GET = withAuth(async (req, ctx, session) => {
     
     // New parameter to filter by billed status
     const billedStatus = searchParams.get("billedStatus") || "" // "billed", "unbilled", or "" for all
+
+    // Tracking number colour: "unassigned" (red), "assigned" (blue), "delivered" (green)
+    const trackingState = searchParams.get("trackingState") || ""
 
     const query = {}
 
@@ -97,6 +101,12 @@ export const GET = withAuth(async (req, ctx, session) => {
       query.isBilled = { $ne: true }
     }
 
+    // Staff only: the filter depends on vendor (C Note) data
+    const stateFilter = !external && trackingStateFilter(trackingState)
+    if (stateFilter) {
+      query.$and = [...(query.$and || []), stateFilter]
+    }
+
     const isPaginated = page !== null && pageSize !== null
 
     let baseQuery = Awb.find(query).sort({ date: -1 })
@@ -110,13 +120,13 @@ export const GET = withAuth(async (req, ctx, session) => {
     } else if (fetchAll) {
       // Partners: their own shipment details, never vendor / purchase data
       baseQuery = baseQuery.select(
-        "date invoiceNumber trackingNumber refCode receiver sender boxes parcelStatus forwardingNumber forwardingLink isBilled parcelType via shippingCurrency financials.sales"
+        "date invoiceNumber trackingNumber refCode receiver sender boxes parcelStatus cNoteNumber forwardingNumber forwardingLink isBilled parcelType via shippingCurrency financials.sales"
       )
     } else {
       // Return limited fields for listing pages
       baseQuery = baseQuery.select(
         external
-          ? "date invoiceNumber trackingNumber refCode receiver.country receiver.name sender.name forwardingNumber forwardingLink parcelStatus isBilled boxes.chargeableWeight financials.sales.grandTotal"
+          ? "date invoiceNumber trackingNumber refCode receiver.country receiver.name sender.name forwardingNumber forwardingLink parcelStatus cNoteNumber isBilled boxes.chargeableWeight financials.sales.grandTotal"
           : "date invoiceNumber trackingNumber refCode receiver.country receiver.name sender.name forwardingNumber forwardingLink parcelStatus cNoteNumber isBilled boxes.chargeableWeight financials.sales.grandTotal"
       )
     }
@@ -127,7 +137,12 @@ export const GET = withAuth(async (req, ctx, session) => {
     }
 
     const [rawAwbs, totalCount] = await Promise.all([baseQuery.lean(), Awb.countDocuments(query)])
-    const awbs = rawAwbs.map((a) => sanitizeAwb(a, session))
+    // trackingState is worked out before sanitizing, which removes cNoteNumber
+    // for franchises / clients: they get the colour, never the vendor number.
+    const awbs = rawAwbs.map((a) => ({
+      ...sanitizeAwb(a, session),
+      trackingState: getTrackingState(a),
+    }))
 
     if (isPaginated) {
       const totalPages = Math.ceil(totalCount / pageSize)

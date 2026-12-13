@@ -2,13 +2,19 @@
 import { useEffect, useState } from "react"
 import { DataTableOptimized } from "./data-table-optimized"
 import { adminColumns } from "./adminColumns"
-import { clientColumns } from "./clientColumns"
+import { clientColumns, partnerActionsColumn } from "./clientColumns"
 import { csColumns } from "./csColumns"
 import withAuth from "@/lib/withAuth"
 import { HashLoader } from "react-spinners"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { FileSpreadsheet, Plus } from "lucide-react"
+
+// Franchises see the same columns as admin; only the actions are their own.
+// Built once here: the table resets column visibility whenever `columns` changes.
+const franchiseColumns = adminColumns.map((col) =>
+  col.id === "actions" ? partnerActionsColumn : col
+)
 
 function AWBTable() {
   const [mounted, setMounted] = useState(false)
@@ -36,7 +42,9 @@ function AWBTable() {
   }
 
   let selectedColumns = adminColumns
-  if (userType === "client" || userType === "franchise") {
+  if (userType === "franchise") {
+    selectedColumns = franchiseColumns
+  } else if (userType === "client") {
     selectedColumns = clientColumns
   } else if (userType === "Customer Service") {
     selectedColumns = csColumns

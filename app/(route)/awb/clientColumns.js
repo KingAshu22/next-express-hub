@@ -13,52 +13,9 @@ const truncateText = (text, maxLength = 20) => {
   return text.length > maxLength ? text.slice(0, maxLength) + "..." : text
 }
 
-export const clientColumns = [
-  {
-    accessorKey: "date",
-    header: "Date",
-    cell: ({ row }) => {
-      const date = row.original.date
-      return <span>{date ? new Date(date).toLocaleDateString("en-GB") : "N/A"}</span>
-    },
-  },
-  {
-    accessorKey: "trackingNumber",
-    header: "Tracking No.",
-    cell: ({ row }) => {
-      const trackingNumber = row.original.trackingNumber
-      const router = useRouter()
-      return (
-        <span className="cursor-pointer hover:underline" onClick={() => router.push(`/awb/${trackingNumber}`)}>
-          {trackingNumber}
-        </span>
-      )
-    },
-  },
-  {
-    accessorKey: "sender.name",
-    header: "Sender",
-    cell: ({ row }) => {
-      const senderName = row.original.sender?.name
-      return <span>{truncateText(senderName)}</span>
-    },
-  },
-  {
-    accessorKey: "receiver.name",
-    header: "Receiver",
-    cell: ({ row }) => {
-      const receiverName = row.original.receiver?.name
-      return <span>{truncateText(receiverName)}</span>
-    },
-  },
-  {
-    accessorKey: "receiver.country",
-    header: "Destination",
-    cell: ({ row }) => {
-      const country = row.original.receiver?.country
-      return <span>{truncateText(country)}</span>
-    },
-  },
+// Franchise / client actions. Franchises get every admin column (see
+// page.js) with this actions column in place of the admin one.
+export const partnerActionsColumn =
   {
     id: "actions",
     header: "Actions",
@@ -136,5 +93,53 @@ export const clientColumns = [
         </div>
       )
     },
+  }
+
+export const clientColumns = [
+  {
+    accessorKey: "date",
+    header: "Date",
+    cell: ({ row }) => {
+      const date = row.original.date
+      return <span>{date ? new Date(date).toLocaleDateString("en-GB") : "N/A"}</span>
+    },
   },
+  {
+    accessorKey: "trackingNumber",
+    header: "Tracking No.",
+    cell: ({ row }) => {
+      const trackingNumber = row.original.trackingNumber
+      const router = useRouter()
+      return (
+        <span className="cursor-pointer hover:underline" onClick={() => router.push(`/awb/${trackingNumber}`)}>
+          {trackingNumber}
+        </span>
+      )
+    },
+  },
+  {
+    accessorKey: "sender.name",
+    header: "Sender",
+    cell: ({ row }) => {
+      const senderName = row.original.sender?.name
+      return <span>{truncateText(senderName)}</span>
+    },
+  },
+  {
+    accessorKey: "receiver.name",
+    header: "Receiver",
+    cell: ({ row }) => {
+      const receiverName = row.original.receiver?.name
+      return <span>{truncateText(receiverName)}</span>
+    },
+  },
+  {
+    accessorKey: "receiver.country",
+    header: "Destination",
+    cell: ({ row }) => {
+      const country = row.original.receiver?.country
+      return <span>{truncateText(country)}</span>
+    },
+  },
+  partnerActionsColumn,
 ]

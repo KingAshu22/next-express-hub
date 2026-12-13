@@ -125,6 +125,15 @@ export const GET = withAuth(async (request, { params }, session) => {
       }))
     }
 
+    if (vendor.softwareType === "skynet" && vendor.skynetCredentials) {
+      services = vendor.skynetCredentials.services.map(s => ({
+        serviceName: s.serviceName,
+        serviceCode: s.serviceCode || s.apiServiceCode,
+        apiServiceCode: s.apiServiceCode,
+        vendorCode: s.vendorCode || "",
+      }))
+    }
+
     if (vendor.softwareType === "m5c" && vendor.m5cCredentials) {
       services = await fetchM5CServices(vendor)
     }

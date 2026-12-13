@@ -13,7 +13,7 @@ export const GET = withAuth(async (request, { params }, session) => {
     
     // Updated select to exclude Tech440 password as well
     const vendor = await VendorIntegration.findById(id)
-      .select("-xpressionCredentials.password -itdCredentials.password -itdCredentials.cachedToken -tech440Credentials.password -m5cCredentials.password -m5cCredentials.cachedToken")
+      .select("-xpressionCredentials.password -itdCredentials.password -itdCredentials.cachedToken -tech440Credentials.password -m5cCredentials.password -m5cCredentials.cachedToken -skynetCredentials.password -skynetCredentials.cachedToken")
     
     if (!vendor) {
       return new Response(
@@ -219,6 +219,43 @@ export const PUT = withAuth(async (request, { params }, session) => {
       vendor.markModified("m5cCredentials")
     }
     
+    if (vendor.softwareType === "skynet" && body.skynetCredentials) {
+      const newCreds = body.skynetCredentials
+      if (!vendor.skynetCredentials) vendor.skynetCredentials = {}
+
+      if (newCreds.apiUrl !== undefined) vendor.skynetCredentials.apiUrl = newCreds.apiUrl
+      if (newCreds.trackingApiUrl !== undefined) {
+        vendor.skynetCredentials.trackingApiUrl = newCreds.trackingApiUrl
+      }
+      if (newCreds.trackingCompanyId !== undefined) {
+        const companyId = parseInt(newCreds.trackingCompanyId, 10)
+        vendor.skynetCredentials.trackingCompanyId = isNaN(companyId) ? 3 : companyId
+      }
+      if (newCreds.trackingCustomerCode !== undefined) {
+        vendor.skynetCredentials.trackingCustomerCode = newCreds.trackingCustomerCode
+      }
+      if (newCreds.email !== undefined) vendor.skynetCredentials.email = newCreds.email
+
+      if (newCreds.password && newCreds.password.trim() !== "") {
+        vendor.skynetCredentials.password = newCreds.password
+      }
+
+      if (newCreds.services !== undefined) vendor.skynetCredentials.services = newCreds.services
+
+      // A new login (or endpoint) invalidates the cached bearer token
+      if (
+        newCreds.apiUrl !== undefined ||
+        newCreds.email !== undefined ||
+        (newCreds.password && newCreds.password.trim() !== "")
+      ) {
+        vendor.skynetCredentials.cachedToken = null
+        vendor.skynetCredentials.cachedCustomerId = null
+        vendor.skynetCredentials.tokenExpiresAt = null
+      }
+
+      vendor.markModified("skynetCredentials")
+    }
+
     // Debug: Log what we're saving
     console.log("Saving vendor...", {
       type: vendor.softwareType,
@@ -247,6 +284,10 @@ export const PUT = withAuth(async (request, { params }, session) => {
     if (responseData.m5cCredentials) {
       delete responseData.m5cCredentials.password
       delete responseData.m5cCredentials.cachedToken
+    }
+    if (responseData.skynetCredentials) {
+      delete responseData.skynetCredentials.password
+      delete responseData.skynetCredentials.cachedToken
     }
     
     return new Response(

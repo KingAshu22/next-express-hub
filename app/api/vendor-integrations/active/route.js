@@ -9,7 +9,7 @@ export const GET = withAuth(async (request, _ctx, session) => {
     await connectToDB()
     
     const vendors = await VendorIntegration.find({ isActive: true })
-      .select("-xpressionCredentials.password -itdCredentials.password -itdCredentials.cachedToken -m5cCredentials.password -m5cCredentials.cachedToken")
+      .select("-xpressionCredentials.password -itdCredentials.password -itdCredentials.cachedToken -m5cCredentials.password -m5cCredentials.cachedToken -skynetCredentials.password -skynetCredentials.cachedToken")
       .sort({ vendorName: 1 })
     
     // Format vendors with their services
@@ -38,6 +38,18 @@ export const GET = withAuth(async (request, _ctx, session) => {
         }))
         credentials = {
           apiUrl: vendor.itdCredentials.apiUrl,
+        }
+      }
+
+      if (vendor.softwareType === "skynet" && vendor.skynetCredentials) {
+        services = vendor.skynetCredentials.services.map(s => ({
+          serviceName: s.serviceName,
+          serviceCode: s.serviceCode || s.apiServiceCode,
+          apiServiceCode: s.apiServiceCode,
+          vendorCode: s.vendorCode || "",
+        }))
+        credentials = {
+          apiUrl: vendor.skynetCredentials.apiUrl,
         }
       }
 

@@ -19,7 +19,7 @@ export const GET = withAuth(async (request, _ctx, session) => {
     if (isActive !== null) query.isActive = isActive === "true"
 
     const vendors = await VendorIntegration.find(query)
-      .select("-xpressionCredentials.password -itdCredentials.password -itdCredentials.cachedToken -m5cCredentials.password -m5cCredentials.cachedToken")
+      .select("-xpressionCredentials.password -itdCredentials.password -itdCredentials.cachedToken -m5cCredentials.password -m5cCredentials.cachedToken -skynetCredentials.password -skynetCredentials.cachedToken")
       .sort({ createdAt: -1 })
 
     return new Response(
@@ -57,6 +57,7 @@ export const POST = withAuth(async (request, _ctx, session) => {
       itdCredentials,
       tech440Credentials,
       m5cCredentials,
+      skynetCredentials,
     } = body
 
     // Validation
@@ -144,6 +145,18 @@ export const POST = withAuth(async (request, _ctx, session) => {
       }
     }
 
+    if (softwareType === "skynet") {
+      if (!skynetCredentials?.email || !skynetCredentials?.password) {
+        return new Response(
+          JSON.stringify({
+            success: false,
+            error: "SkyNet credentials (email, password) are required",
+          }),
+          { status: 400, headers: { "Content-Type": "application/json" } }
+        )
+      }
+    }
+
     // Create vendor integration
     const vendorData = {
       vendorName,
@@ -205,6 +218,20 @@ export const POST = withAuth(async (request, _ctx, session) => {
       }
     }
 
+    if (softwareType === "skynet") {
+      const trackingCompanyId = parseInt(skynetCredentials.trackingCompanyId, 10)
+      vendorData.skynetCredentials = {
+        apiUrl: skynetCredentials.apiUrl || "https://skylink.skynetww.com/docket_api",
+        trackingApiUrl:
+          skynetCredentials.trackingApiUrl || "https://admin.skylink.skynetww.com/api/tracking_api",
+        trackingCompanyId: isNaN(trackingCompanyId) ? 3 : trackingCompanyId,
+        trackingCustomerCode: skynetCredentials.trackingCustomerCode || "",
+        email: skynetCredentials.email,
+        password: skynetCredentials.password,
+        services: skynetCredentials.services || [],
+      }
+    }
+
     const vendor = await VendorIntegration.create(vendorData)
 
     // Remove sensitive data from response
@@ -223,6 +250,10 @@ export const POST = withAuth(async (request, _ctx, session) => {
     if (responseData.m5cCredentials) {
       delete responseData.m5cCredentials.password
       delete responseData.m5cCredentials.cachedToken
+    }
+    if (responseData.skynetCredentials) {
+      delete responseData.skynetCredentials.password
+      delete responseData.skynetCredentials.cachedToken
     }
 
     return new Response(

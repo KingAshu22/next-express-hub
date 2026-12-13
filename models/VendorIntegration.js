@@ -74,6 +74,36 @@ const ITDCredentialsSchema = new mongoose.Schema({
   tokenExpiresAt: { type: Date, default: null },
 })
 
+// SkyNet (Skylink) runs on the same docket_api platform as ITD: bearer token
+// from /get_token (email + password, no company id), dockets via /create_docket,
+// tracking via admin.skylink.../api/tracking_api/get_tracking_data
+const SkyNetServiceSchema = new mongoose.Schema({
+  serviceName: { type: String, required: true },
+  serviceCode: { type: String, default: "" },
+  apiServiceCode: { type: String, required: true },
+  vendorCode: { type: String, default: "" }, // api_vendor_code
+})
+
+const SkyNetCredentialsSchema = new mongoose.Schema({
+  apiUrl: {
+    type: String,
+    required: true,
+    default: "https://skylink.skynetww.com/docket_api",
+  },
+  trackingApiUrl: {
+    type: String,
+    default: "https://admin.skylink.skynetww.com/api/tracking_api",
+  },
+  trackingCompanyId: { type: Number, default: 3 },
+  trackingCustomerCode: { type: String, default: "" },
+  email: { type: String, required: true },
+  password: { type: String, required: true },
+  services: [SkyNetServiceSchema],
+  cachedToken: { type: String, default: null },
+  cachedCustomerId: { type: Number, default: null },
+  tokenExpiresAt: { type: Date, default: null },
+})
+
 const DHLCredentialsSchema = new mongoose.Schema({
   apiKey: { type: String, required: true },
 })
@@ -155,6 +185,11 @@ const VendorIntegrationSchema = new mongoose.Schema(
       type: M5CCredentialsSchema,
       default: null,
     },
+
+    skynetCredentials: {
+      type: SkyNetCredentialsSchema,
+      default: null,
+    },
     
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     lastUsedAt: { type: Date, default: null },
@@ -194,6 +229,13 @@ VendorIntegrationSchema.virtual("allServices").get(function () {
       code: s.serviceCode,
       apiCode: s.serviceCode,
       packageCode: s.packageCode,
+    }))
+  }
+  if (this.softwareType === "skynet" && this.skynetCredentials) {
+    return this.skynetCredentials.services.map(s => ({
+      name: s.serviceName,
+      code: s.serviceCode || s.apiServiceCode,
+      apiCode: s.apiServiceCode,
     }))
   }
   if (this.softwareType === "m5c" && this.m5cCredentials) {

@@ -98,47 +98,52 @@ const getStateCode = (countryName, stateName) => {
   return foundState ? foundState.isoCode : stateName.substring(0, 2).toUpperCase()
 }
 
-// Helper to get ITD token
-async function getITDToken(credentials, vendorId) {
+// Helper to get an ITD-platform token. ITD and SkyNet (Skylink) share the same
+// docket_api; credsKey picks which credentials block (and token cache) to use.
+async function getITDToken(credentials, vendorId, credsKey = "itdCredentials", vendorLabel = "ITD") {
   const vendor = await VendorIntegration.findById(vendorId)
-  const itdCreds = vendor.itdCredentials
+  const cachedCreds = vendor?.[credsKey]
 
   if (
-    itdCreds.cachedToken &&
-    itdCreds.tokenExpiresAt &&
-    Date.now() < new Date(itdCreds.tokenExpiresAt).getTime() - 300000
+    cachedCreds?.cachedToken &&
+    cachedCreds.tokenExpiresAt &&
+    Date.now() < new Date(cachedCreds.tokenExpiresAt).getTime() - 300000
   ) {
     return {
-      token: itdCreds.cachedToken,
-      customerId: itdCreds.cachedCustomerId,
+      token: cachedCreds.cachedToken,
+      customerId: cachedCreds.cachedCustomerId,
     }
   }
 
-  const tokenUrl = `${credentials.apiUrl}/get_token`
+  // SkyNet's get_token takes only email + password; ITD also needs company_id
+  const authBody = { email: credentials.email, password: credentials.password }
+  if (credentials.companyId) authBody.company_id = credentials.companyId
+
+  const tokenUrl = `${credentials.apiUrl.replace(/\/+$/, "")}/get_token`
   const response = await fetch(tokenUrl, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      company_id: credentials.companyId,
-      email: credentials.email,
-      password: credentials.password,
-    }),
+    body: JSON.stringify(authBody),
   })
 
   if (!response.ok) {
-    throw new Error(`ITD Auth API error: ${response.statusText}`)
+    throw new Error(`${vendorLabel} Auth API error: ${response.statusText}`)
   }
 
   const result = await response.json()
 
   if (!result.success || !result.data?.token) {
-    throw new Error(result.errors?.join(", ") || "Failed to get ITD token")
+    const errors = result.errors || result.data?.errors
+    throw new Error(
+      (Array.isArray(errors) ? errors.join(", ") : errors) ||
+        `Failed to get ${vendorLabel} token`
+    )
   }
 
   await VendorIntegration.findByIdAndUpdate(vendorId, {
-    "itdCredentials.cachedToken": result.data.token,
-    "itdCredentials.cachedCustomerId": result.data.customer_id,
-    "itdCredentials.tokenExpiresAt": new Date(Date.now() + 24 * 60 * 60 * 1000),
+    [`${credsKey}.cachedToken`]: result.data.token,
+    [`${credsKey}.cachedCustomerId`]: result.data.customer_id,
+    [`${credsKey}.tokenExpiresAt`]: new Date(Date.now() + 24 * 60 * 60 * 1000),
   })
 
   return {
@@ -586,184 +591,6 @@ const buildSKartCommodity = (awb, totalWeight, totalValue) => {
   ]
 }
 
-// Helper to format Date as dd-MMM-yyyy for SkyNet
-const formatSkyNetDate = (date) => {
-  if (!date) return ""
-  const d = new Date(date)
-  if (isNaN(d.getTime())) return ""
-  const day = String(d.getDate()).padStart(2, "0")
-  const month = d.toLocaleString("en-US", { month: "short" })
-  const year = d.getFullYear()
-  return `${day}-${month}-${year}`
-}
-
-// Send to SkyNet API
-async function sendToSkyNet(awb, vendor, serviceData) {
-  const creds = vendor.skynetCredentials
-  const exportDetails = awb.exportDetails || {}
-
-  let totalActualWeightGrams = 0
-  if (awb.parcelType === "Ecommerce") {
-    totalActualWeightGrams =
-      awb.boxes?.reduce(
-        (sum, box) => sum + Number.parseFloat(box.actualWeight || 0),
-        0
-      ) || 0
-  } else {
-    const weightInKg =
-      awb.boxes?.reduce(
-        (sum, box) => sum + Number.parseFloat(box.actualWeight || 0),
-        0
-      ) || 0
-    totalActualWeightGrams = weightInKg * 1000
-  }
-
-  const destCountryName = awb.receiver?.country?.trim()
-  const destCountryCode = getCountryCode(destCountryName)
-
-  if (!destCountryCode) {
-    throw new Error(
-      `Country "${destCountryName}" not recognized by ISO-3166-1 alpha 2 standards.`
-    )
-  }
-
-  let serviceCode = "SNPD"
-  if (destCountryCode === "US") serviceCode = "EMS"
-
-  const splitAddress = (addr1, addr2) => {
-    const full = (addr1 + " " + (addr2 || "")).trim()
-    return {
-      line1: full.substring(0, 30),
-      line2: full.substring(30, 60),
-      line3: full.substring(60, 90),
-    }
-  }
-  const consignorAddr = splitAddress(awb.sender.address, awb.sender.address2)
-
-  const shipmentContentDetails = []
-  let calculatedTotalValue = 0
-
-  awb.boxes.forEach((box) => {
-    box.items.forEach((item) => {
-      const qty = Number(item.quantity) || 1
-      const price = Number(item.price) || 0
-      calculatedTotalValue += qty * price
-      shipmentContentDetails.push({
-        ShipmentDescription: item.name.substring(0, 255),
-        ContentCode: "C01",
-        HSCode: item.hsnCode || exportDetails.consignorIEC || "",
-        OriginCountry: "IN",
-        UnitPrice: price.toFixed(2),
-        Quantity: qty.toString(),
-        ContentDescription: item.name.substring(0, 255),
-      })
-    })
-  })
-
-  const today = new Date()
-  const bookingDateStr = formatSkyNetDate(today)
-  const invoiceDateStr = exportDetails.gstInvoiceDate
-    ? formatSkyNetDate(exportDetails.gstInvoiceDate)
-    : bookingDateStr
-
-  let csbSelection = "CSB_5"
-  if (exportDetails.csbSelection === "CSB IV") csbSelection = "CSB_4"
-
-  const consignorStateCode = getStateCode(
-    awb.sender.country || "India",
-    awb.sender.state
-  )
-  const consigneeStateCode = getStateCode(destCountryName, awb.receiver.state)
-
-  const payload = {
-    Token: creds.token,
-    UserID: creds.userId,
-    Password: creds.password,
-    Client: creds.client,
-    ShipmentOrderID: awb.trackingNumber,
-    BookingDate: bookingDateStr,
-    ShippingServiceCode: serviceCode,
-    DestinationCountry: destCountryCode,
-    ConsignorCompany: awb.sender.companyName,
-    ConsignorName: awb.sender.name.substring(0, 50),
-    ConsignorAddressLine1: consignorAddr.line1,
-    ConsignorAddressLine2: consignorAddr.line2,
-    ConsignorAddressLine3: consignorAddr.line3,
-    ConsignorPostalCode: awb.sender.zip,
-    ConsignorCity: awb.sender.city,
-    ConsignorState: consignorStateCode,
-    ConsignorCountry: "IN",
-    ConsignorPhoneNo: cleanPhone(awb.sender.contact),
-    ConsignorEmailID: awb.sender.email,
-    ConsignorGSTIN: exportDetails.consignorGSTIN || awb.sender.gst || "",
-    ConsignorIEC: exportDetails.consignorIEC || "",
-    BankADCode: exportDetails.bankADCode || "",
-    BankAccount: exportDetails.bankAccount || "",
-    BankIFSC: exportDetails.bankIFSC || "",
-    ConsigneeCompany: (
-      awb.receiver.companyName || awb.receiver.name
-    ).substring(0, 100),
-    ConsigneeName: awb.receiver.name.substring(0, 50),
-    ConsigneeAddressLine1: awb.receiver.address.substring(0, 100),
-    ConsigneeAddressLine2: (awb.receiver.address2 || "").substring(0, 100),
-    ConsigneePostalCode: awb.receiver.zip,
-    ConsigneeCity: awb.receiver.city,
-    ConsigneeState: consigneeStateCode || undefined,
-    ConsigneeCountry: destCountryCode,
-    ConsigneePhoneNo: cleanPhone(awb.receiver.contact),
-    ConsigneeEmailID: awb.receiver.email,
-    CurrencyCode:
-      awb.shippingCurrency === "₹" ? "INR" : awb.shippingCurrency || "INR",
-    CSBSelection: csbSelection,
-    TermofInvoice: exportDetails.termOfInvoice || "FOB",
-    WhetherExportUsingEcommerce: awb.parcelType === "Ecommerce" ? "YES" : "NO",
-    WhetherUnderMEISScheme: exportDetails.underMEISScheme ? "YES" : "NO",
-    GSTInvoiceNo: exportDetails.gstInvoiceNo || awb.invoiceNumber,
-    GSTInvoiceDate: invoiceDateStr,
-    WhetherAgainstBondorLUT: exportDetails.againstBondOrLUT ? "1" : "2",
-    PlIndicate: exportDetails.igstPaymentStatus ? "1" : "2",
-    ShipmentWeight: totalActualWeightGrams.toFixed(0),
-    Length: awb.boxes[0]?.length || "10",
-    Width: awb.boxes[0]?.breadth || "10",
-    Height: awb.boxes[0]?.height || "10",
-    Incoterm: "DDU",
-    ShipmentContentDetails: shipmentContentDetails,
-  }
-
-  console.log("SkyNet Booking Payload:", JSON.stringify(payload, null, 2))
-
-  const endpoint = `${creds.apiUrl}/api/Client/CreateShipment`
-  const response = await fetch(endpoint, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  })
-
-  const result = await response.json()
-  console.log("SkyNet Booking Response:", result)
-
-  if (result.Status !== "Success" && result.Status !== "SUCCESS") {
-    throw new Error(
-      result.Message || result.Error || "Failed to create shipment with SkyNet"
-    )
-  }
-
-  const shipmentOrderId = result.ShipmentOrderID
-  const labelBase64 = result.Label
-  const labels = []
-
-  if (labelBase64) {
-    labels.push({
-      type: "shipping_label",
-      name: "Shipping Label",
-      filename: `SkyNet_${shipmentOrderId}.pdf`,
-      data: labelBase64,
-    })
-  }
-
-  return { awbNumber: shipmentOrderId, labels }
-}
-
 // Send to Xpression API
 async function sendToXpression(awb, vendor, serviceData) {
   const creds = vendor.xpressionCredentials
@@ -989,12 +816,26 @@ function getDefaultDocumentName(documentType) {
   return nameMap[documentType] || "KYC Document"
 }
 
-// Send to ITD API
-async function sendToITD(awb, vendor, serviceData, customSender, kycDocumentData = null, consigneeHouseNo = "") {
-  const creds = vendor.itdCredentials
+// Send to an ITD-platform docket API. SkyNet (Skylink) uses the same API, so
+// it comes through here too with options.credsKey = "skynetCredentials".
+async function sendToITD(
+  awb,
+  vendor,
+  serviceData,
+  customSender,
+  kycDocumentData = null,
+  consigneeHouseNo = "",
+  { credsKey = "itdCredentials", vendorLabel = "ITD" } = {}
+) {
+  const creds = vendor[credsKey]
+  const isSkyNet = credsKey === "skynetCredentials"
+
+  if (!creds?.email || !creds?.password || !creds?.apiUrl) {
+    throw new Error(`${vendorLabel} credentials are not configured for ${vendor.vendorName}`)
+  }
 
   const executeITDRequest = async (retryCount = 0) => {
-    const { token, customerId } = await getITDToken(creds, vendor._id)
+    const { token, customerId } = await getITDToken(creds, vendor._id, credsKey, vendorLabel)
     const sender = customSender || awb.sender
 
     const totalShippingValue =
@@ -1121,6 +962,7 @@ async function sendToITD(awb, vendor, serviceData, customSender, kycDocumentData
     const needsFreeFormInvoice = freeFormLineItems.length > 0 ? 1 : 0
 
     const payload = {
+      ...(isSkyNet && { label_no: String(awb.trackingNumber) }),
       tracking_no: awb.trackingNumber,
       reference_name: sender?.name || "Reference",
       customer_id: parseInt(customerId, 10),
@@ -1135,7 +977,9 @@ async function sendToITD(awb, vendor, serviceData, customSender, kycDocumentData
       shipment_value: Number.parseFloat(totalShippingValue.toFixed(2)),
       shipment_value_currency: "INR",
       actual_weight: Number.parseFloat(totalActualWeight.toFixed(2)),
-      shipment_invoice_no: parseInt(awb.trackingNumber, 10) || 0,
+      shipment_invoice_no: isSkyNet
+        ? String(awb.invoiceNumber || awb.trackingNumber)
+        : parseInt(awb.trackingNumber, 10) || 0,
       shipment_invoice_date: bookingDate,
       shipment_content: shipmentContent.substring(0, 200),
       remark: awb.remarks || "",
@@ -1170,7 +1014,9 @@ async function sendToITD(awb, vendor, serviceData, customSender, kycDocumentData
         awb.receiver?.name ||
         "Consignee"
       ).substring(0, 50),
-      consignee_house_no: String(consigneeHouseNo || "").trim().substring(0, 50),
+      ...(!isSkyNet && {
+        consignee_house_no: String(consigneeHouseNo || "").trim().substring(0, 50),
+      }),
       consignee_contact_no: cleanPhone(awb.receiver?.contact),
       consignee_email: awb.receiver?.email || "consignee@email.com",
       consignee_address_line_1: (awb.receiver?.address || "Addr").substring(0, 100),
@@ -1188,9 +1034,9 @@ async function sendToITD(awb, vendor, serviceData, customSender, kycDocumentData
       kyc_details: kycDetails,
     }
 
-    console.log("ITD Docket Payload:", JSON.stringify(payload, null, 2))
+    console.log(`${vendorLabel} Docket Payload:`, JSON.stringify(payload, null, 2))
 
-    const createDocketUrl = `${creds.apiUrl}/create_docket`
+    const createDocketUrl = `${creds.apiUrl.replace(/\/+$/, "")}/create_docket`
     const response = await fetch(createDocketUrl, {
       method: "POST",
       headers: {
@@ -1201,13 +1047,13 @@ async function sendToITD(awb, vendor, serviceData, customSender, kycDocumentData
     })
 
     const responseText = await response.text()
-    console.log("ITD Docket Response:", responseText)
+    console.log(`${vendorLabel} Docket Response:`, responseText)
 
     let apiResponse
     try {
       apiResponse = JSON.parse(responseText)
     } catch (parseError) {
-      throw new Error(`Invalid response from ITD: ${responseText.substring(0, 200)}`)
+      throw new Error(`Invalid response from ${vendorLabel}: ${responseText.substring(0, 200)}`)
     }
 
     if (
@@ -1221,13 +1067,13 @@ async function sendToITD(awb, vendor, serviceData, customSender, kycDocumentData
         )
 
         await VendorIntegration.findByIdAndUpdate(vendor._id, {
-          "itdCredentials.cachedToken": null,
-          "itdCredentials.tokenExpiresAt": null,
+          [`${credsKey}.cachedToken`]: null,
+          [`${credsKey}.tokenExpiresAt`]: null,
         })
 
         return executeITDRequest(retryCount + 1)
       } else {
-        throw new Error("Failed to authenticate with ITD after multiple attempts")
+        throw new Error(`Failed to authenticate with ${vendorLabel} after multiple attempts`)
       }
     }
 
@@ -2107,7 +1953,18 @@ export const POST = withAuth(async (request, _ctx, session) => {
         customSenderDetails
       )
     } else if (vendor.softwareType === "skynet") {
-      result = await sendToSkyNet(awb, vendor, serviceData)
+      result = await sendToITD(
+        awb,
+        vendor,
+        {
+          ...serviceData,
+          productCode: productCode || serviceData.productCode || "NONDOX",
+        },
+        customSenderDetails,
+        kycDocumentData,
+        "",
+        { credsKey: "skynetCredentials", vendorLabel: "SkyNet" }
+      )
     } else if (vendor.softwareType === "skart") {
       result = await sendToSKart(
         awb,

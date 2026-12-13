@@ -10,6 +10,20 @@ const DEFAULT_ITD_SERVICES = [
   { serviceName: "VIA LHR", serviceCode: "VIA LHR PL", apiServiceCode: "VIA LHR PL" },
 ]
 
+const EMPTY_SKYNET_SERVICE = { serviceName: "", serviceCode: "", apiServiceCode: "", vendorCode: "" }
+
+// SkyNet (Skylink) runs on the ITD docket_api platform: login is email +
+// password only; tracking uses api_company_id 3 plus your customer code.
+const DEFAULT_SKYNET = {
+  apiUrl: "https://skylink.skynetww.com/docket_api",
+  trackingApiUrl: "https://admin.skylink.skynetww.com/api/tracking_api",
+  trackingCompanyId: "3",
+  trackingCustomerCode: "",
+  email: "",
+  password: "",
+  services: [{ ...EMPTY_SKYNET_SERVICE }],
+}
+
 export default function VendorIntegrationForm({ 
   onSuccess, 
   editData = null,
@@ -60,6 +74,7 @@ export default function VendorIntegrationForm({
       accessKey: "",
       services: [{ serviceName: "M5C Express", serviceCode: "", goodsDesc: "NDox", thirdPartyLabel: false }],
     },
+    skynet: { ...DEFAULT_SKYNET, services: [{ ...EMPTY_SKYNET_SERVICE }] },
   })
   
   // Load edit data if provided
@@ -114,6 +129,17 @@ export default function VendorIntegrationForm({
           services: editData.m5cCredentials?.services?.length > 0
             ? editData.m5cCredentials.services
             : [{ serviceName: "M5C Express", serviceCode: "", goodsDesc: "NDox", thirdPartyLabel: false }],
+        },
+        skynet: {
+          apiUrl: editData.skynetCredentials?.apiUrl || DEFAULT_SKYNET.apiUrl,
+          trackingApiUrl: editData.skynetCredentials?.trackingApiUrl || DEFAULT_SKYNET.trackingApiUrl,
+          trackingCompanyId: editData.skynetCredentials?.trackingCompanyId?.toString() || DEFAULT_SKYNET.trackingCompanyId,
+          trackingCustomerCode: editData.skynetCredentials?.trackingCustomerCode || "",
+          email: editData.skynetCredentials?.email || "",
+          password: "", // Don't pre-fill password
+          services: editData.skynetCredentials?.services?.length > 0
+            ? editData.skynetCredentials.services.map(svc => ({ ...EMPTY_SKYNET_SERVICE, ...svc }))
+            : [{ ...EMPTY_SKYNET_SERVICE }],
         },
       }
       
@@ -219,6 +245,26 @@ export default function VendorIntegrationForm({
     }
   }
   
+  const handleSkyNetServiceChange = (index, field, value) => {
+    const newServices = [...formData.skynet.services]
+    newServices[index] = { ...newServices[index], [field]: value }
+    handleCredentialChange("skynet", "services", newServices)
+  }
+
+  const addSkyNetService = () => {
+    handleCredentialChange("skynet", "services", [
+      ...formData.skynet.services,
+      { ...EMPTY_SKYNET_SERVICE },
+    ])
+  }
+
+  const removeSkyNetService = (index) => {
+    if (formData.skynet.services.length > 1) {
+      const newServices = formData.skynet.services.filter((_, i) => i !== index)
+      handleCredentialChange("skynet", "services", newServices)
+    }
+  }
+
   const handleSubmit = async (e) => {
     e.preventDefault()
     setLoading(true)
@@ -273,6 +319,19 @@ export default function VendorIntegrationForm({
           accountCode: formData.m5c.accountCode,
           accessKey: formData.m5c.accessKey,
           services: formData.m5c.services.filter(s => s.serviceName && s.serviceCode),
+        }
+      } else if (formData.softwareType === "skynet") {
+        payload.skynetCredentials = {
+          apiUrl: formData.skynet.apiUrl,
+          trackingApiUrl: formData.skynet.trackingApiUrl,
+          trackingCompanyId: formData.skynet.trackingCompanyId,
+          trackingCustomerCode: formData.skynet.trackingCustomerCode,
+          email: formData.skynet.email,
+          password: formData.skynet.password, // Will be ignored if empty on update
+          // API Service Code is what create_docket needs; default the display code to it
+          services: formData.skynet.services
+            .filter(s => s.serviceName && s.apiServiceCode)
+            .map(s => ({ ...s, serviceCode: s.serviceCode || s.apiServiceCode })),
         }
       }
       
@@ -344,6 +403,7 @@ export default function VendorIntegrationForm({
             accessKey: "",
             services: [{ serviceName: "M5C Express", serviceCode: "", goodsDesc: "NDox", thirdPartyLabel: false }],
           },
+          skynet: { ...DEFAULT_SKYNET, services: [{ ...EMPTY_SKYNET_SERVICE }] },
         })
       }
     } catch (err) {
@@ -791,6 +851,167 @@ export default function VendorIntegrationForm({
                     <button
                       type="button"
                       onClick={() => removeITDService(index)}
+                      className="px-3 py-2 text-red-600 hover:text-red-800"
+                    >
+                      ✕
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SkyNet (Skylink) Credentials */}
+      {formData.softwareType === "skynet" && (
+        <div className="space-y-4 p-4 bg-teal-50 rounded-lg">
+          <h3 className="font-semibold text-teal-800">SkyNet (Skylink) Credentials</h3>
+          <p className="text-xs text-teal-700">
+            Used to create dockets and labels via Skylink&apos;s docket API (bearer token from email + password).
+          </p>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="md:col-span-2">
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                Label API URL *
+              </label>
+              <input
+                type="url"
+                value={formData.skynet.apiUrl}
+                onChange={(e) => handleCredentialChange("skynet", "apiUrl", e.target.value)}
+                required
+                className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500"
+              />
+              <p className="text-xs text-gray-500 mt-1">/get_token and /create_docket are called under this URL</p>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                Email *
+              </label>
+              <input
+                type="text"
+                value={formData.skynet.email}
+                onChange={(e) => handleCredentialChange("skynet", "email", e.target.value)}
+                required={!editData}
+                className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500"
+                placeholder="Skylink login email"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                Password {editData ? "(leave blank to keep existing)" : "*"}
+              </label>
+              <input
+                type="password"
+                value={formData.skynet.password}
+                onChange={(e) => handleCredentialChange("skynet", "password", e.target.value)}
+                required={!editData}
+                className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500"
+                placeholder={editData ? "(unchanged)" : "Enter password"}
+              />
+            </div>
+          </div>
+
+          {/* SkyNet Tracking Configuration */}
+          <div className="pt-4 border-t border-teal-200">
+            <h4 className="text-sm font-medium text-teal-800 mb-3">
+              📍 Tracking API Configuration
+            </h4>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Tracking API URL
+                </label>
+                <input
+                  type="url"
+                  value={formData.skynet.trackingApiUrl}
+                  onChange={(e) => handleCredentialChange("skynet", "trackingApiUrl", e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500"
+                />
+                <p className="text-xs text-gray-500 mt-1">/get_tracking_data is called under this URL</p>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Tracking Company ID
+                </label>
+                <input
+                  type="number"
+                  value={formData.skynet.trackingCompanyId}
+                  onChange={(e) => handleCredentialChange("skynet", "trackingCompanyId", e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500"
+                  placeholder="3"
+                />
+                <p className="text-xs text-gray-500 mt-1">api_company_id parameter</p>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Customer Code
+                </label>
+                <input
+                  type="text"
+                  value={formData.skynet.trackingCustomerCode}
+                  onChange={(e) => handleCredentialChange("skynet", "trackingCustomerCode", e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500"
+                  placeholder="e.g., T001"
+                />
+                <p className="text-xs text-gray-500 mt-1">
+                  customer_code parameter. If blank, SkyNet&apos;s public tracking is used.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* SkyNet Services */}
+          <div className="mt-4">
+            <div className="flex justify-between items-center mb-2">
+              <label className="block text-sm font-medium text-gray-700">
+                Services
+              </label>
+              <button
+                type="button"
+                onClick={addSkyNetService}
+                className="text-sm text-teal-600 hover:text-teal-800"
+              >
+                + Add Service
+              </button>
+            </div>
+            <p className="text-xs text-gray-500 mb-2">
+              API Service Code is sent as api_service_code; API Vendor Code (optional) as api_vendor_code.
+            </p>
+
+            <div className="space-y-2">
+              {formData.skynet.services.map((service, index) => (
+                <div key={index} className="flex gap-2">
+                  <input
+                    type="text"
+                    value={service.serviceName}
+                    onChange={(e) => handleSkyNetServiceChange(index, "serviceName", e.target.value)}
+                    className="flex-1 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500"
+                    placeholder="Service Name"
+                  />
+                  <input
+                    type="text"
+                    value={service.apiServiceCode}
+                    onChange={(e) => handleSkyNetServiceChange(index, "apiServiceCode", e.target.value)}
+                    className="flex-1 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500"
+                    placeholder="API Service Code"
+                  />
+                  <input
+                    type="text"
+                    value={service.vendorCode}
+                    onChange={(e) => handleSkyNetServiceChange(index, "vendorCode", e.target.value)}
+                    className="w-40 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500"
+                    placeholder="API Vendor Code"
+                  />
+                  {formData.skynet.services.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => removeSkyNetService(index)}
                       className="px-3 py-2 text-red-600 hover:text-red-800"
                     >
                       ✕

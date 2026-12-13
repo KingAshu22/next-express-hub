@@ -246,6 +246,11 @@ export default function VendorIntegrationList({ onEdit, onRefresh }) {
                         {vendor.itdCredentials.services?.length || 0} services configured
                       </span>
                     )}
+                    {vendor.softwareType === "skynet" && vendor.skynetCredentials && (
+                      <span>
+                        {vendor.skynetCredentials.services?.length || 0} services configured
+                      </span>
+                    )}
                     {vendor.softwareType === "m5c" && vendor.m5cCredentials && (
                       <span>
                         {vendor.m5cCredentials.services?.length || 0} services configured

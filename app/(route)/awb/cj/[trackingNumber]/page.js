@@ -663,7 +663,7 @@ function KYCDocumentModal({ isOpen, onClose, onSave, currentData }) {
               </div>
               <div>
                 <h2 className="text-lg font-bold text-white">KYC Document</h2>
-                <p className="text-emerald-100 text-sm">Required for ITD Integration</p>
+                <p className="text-emerald-100 text-sm">Required for ITD / SkyNet Integration</p>
               </div>
             </div>
             <button onClick={onClose} className="p-1 hover:bg-white/20 rounded-full transition-colors">
@@ -680,7 +680,7 @@ function KYCDocumentModal({ isOpen, onClose, onSave, currentData }) {
               <div className="text-sm text-blue-800">
                 <p className="font-medium mb-1">Upload KYC Document Link</p>
                 <p className="text-blue-700">
-                  ITD requires a KYC document (Aadhaar, PAN, Passport, etc.) for international shipments. 
+                  ITD and SkyNet require a KYC document (Aadhaar, PAN, Passport, etc.) for international shipments. 
                   Please provide a direct link to the document image or PDF.
                 </p>
               </div>
@@ -1142,8 +1142,8 @@ export default function AWBTrackingPage({ params }) {
           serviceData: serviceData,
           productCode: selectedProductCode,
           customSenderDetails: customSenderDetails,
-          // Include KYC document data for ITD
-          kycDocumentData: selectedVendor.softwareType === "itd" ? kycDocumentData : null,
+          // Include KYC document data for ITD-platform vendors (ITD, SkyNet)
+          kycDocumentData: ["itd", "skynet"].includes(selectedVendor.softwareType) ? kycDocumentData : null,
           // Include consignee house no for ITD
           consigneeHouseNo: selectedVendor.softwareType === "itd" ? consigneeHouseNo.trim() : null,
         }),
@@ -1494,9 +1494,10 @@ export default function AWBTrackingPage({ params }) {
                                 <span className={`text-xs px-1.5 py-0.5 rounded ${
                                   vendor.softwareType === "tech440" ? "bg-purple-100 text-purple-700" :
                                   vendor.softwareType === "m5c" ? "bg-cyan-100 text-cyan-700" :
+                                  vendor.softwareType === "skynet" ? "bg-teal-100 text-teal-700" :
                                   vendor.softwareType === "xpression" ? "bg-blue-100 text-blue-700" : "bg-emerald-100 text-emerald-700"
                                 }`}>
-                                  {vendor.softwareType === "tech440" ? "Tech440" : (vendor.softwareType === "m5c" ? "M5C" : (vendor.softwareType === "xpression" ? "Xpression" : "ITD"))}
+                                  {vendor.softwareType === "tech440" ? "Tech440" : (vendor.softwareType === "m5c" ? "M5C" : (vendor.softwareType === "skynet" ? "SkyNet" : (vendor.softwareType === "xpression" ? "Xpression" : "ITD")))}
                                 </span>
                                 <span className="text-xs text-gray-400">
                                   {vendor.services?.length || 0} services
@@ -1750,8 +1751,8 @@ export default function AWBTrackingPage({ params }) {
                             </div>
                           )}
 
-                          {/* ITD KYC Document Section */}
-                          {selectedVendor.softwareType === "itd" && (
+                          {/* ITD / SkyNet KYC Document Section */}
+                          {["itd", "skynet"].includes(selectedVendor.softwareType) && (
                             <div className="mt-4 pt-4 border-t border-emerald-200">
                               <div className="flex items-center justify-between mb-3">
                                 <div className="flex items-center gap-2">
@@ -1822,7 +1823,7 @@ export default function AWBTrackingPage({ params }) {
                                     <FileImage className="h-5 w-5" />
                                     <div>
                                       <p className="text-sm">No KYC document attached</p>
-                                      <p className="text-xs text-gray-400">Click "Add Document Link" to attach a KYC document for ITD integration</p>
+                                      <p className="text-xs text-gray-400">Click "Add Document Link" to attach a KYC document for this integration</p>
                                     </div>
                                   </div>
                                 </div>
@@ -1852,7 +1853,7 @@ export default function AWBTrackingPage({ params }) {
                       <div className="mt-6 pt-4 border-t border-gray-200 flex flex-col md:flex-row justify-between gap-4">
                         <div className="text-sm text-gray-600 self-center">
                           <span className="font-medium">Sender:</span> {customSenderDetails?.name || awbData?.sender?.name}
-                          {selectedVendor.softwareType === "itd" && kycDocumentData.documentLink && (
+                          {["itd", "skynet"].includes(selectedVendor.softwareType) && kycDocumentData.documentLink && (
                             <span className="ml-3 inline-flex items-center gap-1 text-emerald-600">
                               <CheckCircle className="h-3 w-3" />
                               KYC Attached

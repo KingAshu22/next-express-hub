@@ -234,6 +234,9 @@ export const PUT = withAuth(async (request, { params }, session) => {
       if (newCreds.trackingCustomerCode !== undefined) {
         vendor.skynetCredentials.trackingCustomerCode = newCreds.trackingCustomerCode
       }
+      if (newCreds.originCode !== undefined) {
+        vendor.skynetCredentials.originCode = String(newCreds.originCode || "BOM").trim().toUpperCase()
+      }
       if (newCreds.email !== undefined) vendor.skynetCredentials.email = newCreds.email
 
       if (newCreds.password && newCreds.password.trim() !== "") {

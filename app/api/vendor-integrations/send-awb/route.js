@@ -968,7 +968,8 @@ async function sendToITD(
       customer_id: parseInt(customerId, 10),
       // Must match the origin used for rates (lib/itd-rate-fetcher.js), otherwise
       // ITD finds no rate card and rejects the docket with a zero freight amount
-      origin_code: originCountryCode,
+      // SkyNet contracts are keyed on the origin hub (e.g. BOM), not the country
+      origin_code: isSkyNet ? creds.originCode || "BOM" : originCountryCode,
       product_code: serviceData.productCode || "NONDOX",
       destination_code: destCountryCode,
       booking_date: bookingDate,
@@ -977,8 +978,11 @@ async function sendToITD(
       shipment_value: Number.parseFloat(totalShippingValue.toFixed(2)),
       shipment_value_currency: "INR",
       actual_weight: Number.parseFloat(totalActualWeight.toFixed(2)),
+      // Some older bookings saved invoiceNumber as the string "NaN"
       shipment_invoice_no: isSkyNet
-        ? String(awb.invoiceNumber || awb.trackingNumber)
+        ? (/^(nan|null|undefined)?$/i.test(String(awb.invoiceNumber ?? "").trim())
+            ? String(awb.trackingNumber)
+            : String(awb.invoiceNumber).trim())
         : parseInt(awb.trackingNumber, 10) || 0,
       shipment_invoice_date: bookingDate,
       shipment_content: shipmentContent.substring(0, 200),

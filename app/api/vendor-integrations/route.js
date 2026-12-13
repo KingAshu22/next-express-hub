@@ -226,6 +226,7 @@ export const POST = withAuth(async (request, _ctx, session) => {
           skynetCredentials.trackingApiUrl || "https://admin.skylink.skynetww.com/api/tracking_api",
         trackingCompanyId: isNaN(trackingCompanyId) ? 3 : trackingCompanyId,
         trackingCustomerCode: skynetCredentials.trackingCustomerCode || "",
+        originCode: (skynetCredentials.originCode || "BOM").trim().toUpperCase(),
         email: skynetCredentials.email,
         password: skynetCredentials.password,
         services: skynetCredentials.services || [],

@@ -19,6 +19,7 @@ const DEFAULT_SKYNET = {
   trackingApiUrl: "https://admin.skylink.skynetww.com/api/tracking_api",
   trackingCompanyId: "3",
   trackingCustomerCode: "",
+  originCode: "BOM",
   email: "",
   password: "",
   services: [{ ...EMPTY_SKYNET_SERVICE }],
@@ -135,6 +136,7 @@ export default function VendorIntegrationForm({
           trackingApiUrl: editData.skynetCredentials?.trackingApiUrl || DEFAULT_SKYNET.trackingApiUrl,
           trackingCompanyId: editData.skynetCredentials?.trackingCompanyId?.toString() || DEFAULT_SKYNET.trackingCompanyId,
           trackingCustomerCode: editData.skynetCredentials?.trackingCustomerCode || "",
+          originCode: editData.skynetCredentials?.originCode || DEFAULT_SKYNET.originCode,
           email: editData.skynetCredentials?.email || "",
           password: "", // Don't pre-fill password
           services: editData.skynetCredentials?.services?.length > 0
@@ -326,6 +328,7 @@ export default function VendorIntegrationForm({
           trackingApiUrl: formData.skynet.trackingApiUrl,
           trackingCompanyId: formData.skynet.trackingCompanyId,
           trackingCustomerCode: formData.skynet.trackingCustomerCode,
+          originCode: formData.skynet.originCode,
           email: formData.skynet.email,
           password: formData.skynet.password, // Will be ignored if empty on update
           // API Service Code is what create_docket needs; default the display code to it
@@ -884,6 +887,21 @@ export default function VendorIntegrationForm({
                 className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500"
               />
               <p className="text-xs text-gray-500 mt-1">/get_token and /create_docket are called under this URL</p>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                Origin Code *
+              </label>
+              <input
+                type="text"
+                value={formData.skynet.originCode}
+                onChange={(e) => handleCredentialChange("skynet", "originCode", e.target.value.toUpperCase())}
+                required
+                className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500 uppercase"
+                placeholder="BOM"
+              />
+              <p className="text-xs text-gray-500 mt-1">Sent as origin_code (your SkyNet origin hub)</p>
             </div>
 
             <div>

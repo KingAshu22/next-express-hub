@@ -95,6 +95,8 @@ const SkyNetCredentialsSchema = new mongoose.Schema({
     default: "https://admin.skylink.skynetww.com/api/tracking_api",
   },
   trackingCompanyId: { type: Number, default: 3 },
+  // origin_code on create_docket: SkyNet contracts are set up per origin hub (e.g. BOM)
+  originCode: { type: String, default: "BOM", uppercase: true, trim: true },
   trackingCustomerCode: { type: String, default: "" },
   email: { type: String, required: true },
   password: { type: String, required: true },
